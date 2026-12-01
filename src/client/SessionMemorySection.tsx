@@ -122,6 +122,7 @@ function SessionMemoryEditor({ selected, options, setSelectedId, remote, command
 }) {
   const [view, setView] = useState<SessionMemoryView>(); const [draft, setDraft] = useState<Draft>(); const [compaction, setCompaction] = useState<ContextCompactionStatus>(); const [tab, setTab] = useState<SessionMemoryMode>('chat'); const [status, setStatus] = useState(''); const [inheriting, setInheriting] = useState(false)
   const loadVersion = useRef(0)
+  const savedPolicy = useRef<ContextCompactionPolicy | undefined>(undefined)
   const loadCompaction = async () => { if (!selected) return; const result = await remote.getCompactionStatus(selected as never); if (result.ok) setCompaction(result.value) }
   const load = async () => {
     if (!selected) return
@@ -133,6 +134,7 @@ function SessionMemoryEditor({ selected, options, setSelectedId, remote, command
       if (!result.ok) throw new Error(result.error.message)
       if (!policy.ok) throw new Error(policy.error.message)
       const doc = result.value.document
+      savedPolicy.current = policy.value
       setView(result.value); setDraft({ ...doc, expectedRevision: doc.revision, policy: policy.value }); setTab(doc.activeMode)
       setCompaction(pressure.ok ? pressure.value : undefined)
       setStatus(pressure.ok ? '' : pressure.error.message)
@@ -141,8 +143,39 @@ function SessionMemoryEditor({ selected, options, setSelectedId, remote, command
     }
   }
   useEffect(() => { void load(); return () => { loadVersion.current++ } }, [selected, remote])
-  const applyPolicy = async () => { if (!draft || !selected) return; setStatus('正在应用压缩设置…'); const result = await remote.setCompactionPolicy(selected as never, draft.policy); if (!result.ok) { setStatus(result.error.message); return } setDraft({ ...draft, policy: result.value }); await loadCompaction(); setStatus('压缩设置已应用') }
-  const save = async () => { if (!draft || !selected) return; setStatus('正在保存…'); const result = await remote.replace(selected as never, request(draft)); if (!result.ok) { setStatus(result.error.message); return } if (!result.value.ok) { setStatus(result.value.error.message); return } const policy = await remote.setCompactionPolicy(selected as never, draft.policy); if (!policy.ok) { setStatus(`记忆已保存；压缩设置失败：${policy.error.message}`); return } setView(result.value.value); setDraft({ ...draft, expectedRevision: result.value.value.document.revision, policy: policy.value }); await loadCompaction(); setStatus('已保存') }
+  const syncPolicy = async (id: string, policy: ContextCompactionPolicy) => {
+    const saved = savedPolicy.current
+    const unchanged = saved && policy.enabled === saved.enabled && policy.thresholdRatio === saved.thresholdRatio
+      && policy.retainTokens === saved.retainTokens && policy.maxTokens === saved.maxTokens
+    const result = unchanged ? await remote.getCompactionPolicy(id as never) : await remote.setCompactionPolicy(id as never, policy)
+    if (result.ok) savedPolicy.current = result.value
+    return result
+  }
+  const applyPolicy = async () => {
+    if (!draft || !selected) return
+    setStatus('正在应用压缩设置…')
+    const result = await remote.setCompactionPolicy(selected as never, draft.policy)
+    if (!result.ok) { setStatus(result.error.message); return }
+    savedPolicy.current = result.value
+    setDraft(current => current?.policy === draft.policy ? { ...current, policy: result.value } : current)
+    await loadCompaction()
+    setStatus('压缩设置已应用')
+  }
+  const save = async () => {
+    if (!draft || !selected) return
+    setStatus('正在保存…')
+    const result = await remote.replace(selected as never, request(draft))
+    if (!result.ok) { setStatus(result.error.message); return }
+    if (!result.value.ok) { setStatus(result.value.error.message); return }
+    const latest = result.value.value
+    setView(latest)
+    setDraft(current => current && { ...current, expectedRevision: latest.document.revision })
+    const policy = await syncPolicy(selected, draft.policy)
+    if (!policy.ok) { setStatus(`记忆已保存，压缩设置同步失败：${policy.error.message}`); return }
+    setDraft(current => current?.policy === draft.policy ? { ...current, policy: policy.value } : current)
+    await loadCompaction()
+    setStatus('已保存')
+  }
   const inheritSettings = async () => {
     if (!draft || !selected || !inheritance || inheriting) return
     setInheriting(true); setStatus('正在保存并创建设定继承会话…')
@@ -150,12 +183,15 @@ function SessionMemoryEditor({ selected, options, setSelectedId, remote, command
       const saved = await remote.replace(selected as never, request(draft))
       if (!saved.ok) { setStatus(saved.error.message); return }
       if (!saved.value.ok) { setStatus(saved.value.error.message); return }
-      const policy = await remote.setCompactionPolicy(selected as never, draft.policy)
+      const source = saved.value.value.document
+      setView(saved.value.value)
+      setDraft(current => current && { ...current, expectedRevision: source.revision })
+      const policy = await syncPolicy(selected, draft.policy)
       if (!policy.ok) { setStatus(`记忆已保存；压缩设置失败：${policy.error.message}`); return }
+      setDraft(current => current?.policy === draft.policy ? { ...current, policy: policy.value } : current)
       const targetId = await inheritance.createBlankSession(selected)
       const target = await remote.get(targetId as never)
       if (!target.ok) { setStatus(`新会话已创建，但读取失败：${target.error.message}`); return }
-      const source = saved.value.value.document
       const copied = await remote.replace(targetId as never, {
         expectedRevision: target.value.document.revision,
         activeMode: source.activeMode,

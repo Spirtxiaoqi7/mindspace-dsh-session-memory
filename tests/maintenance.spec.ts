@@ -13,21 +13,35 @@ describe('long-term maintenance independent of compaction summary', () => {
     const home = await mkdtemp(join(tmpdir(), 'mindspace-compactions-'))
     vi.stubEnv('DSH_HOME', home)
     let onEvent: (session: { id: string }, event: { type: string; data: { compactionId: string } }) => void
+    const sessions = ['first', 'second'].map(id => ({
+      id, header: {}, requestHeader: () => ({ config: { provider: 'local', model: 'test' } }),
+    }))
+    const agents = sessions.map(session => ({
+      session,
+      ctx: { llm: { async *stream() {
+        yield { type: 'text-delta', index: 0, text: JSON.stringify({ operations: [{
+          mode: 'chat', action: 'set_assistant_state', assistant_state: session.id, evidence: [1], reason: 'session-specific state',
+        }] }) }
+      } } },
+    }))
+    const committed = new Map<string, string>()
     const context = {
       effect() {},
       on(name: string, handler: typeof onEvent) { if (name === 'session/event') onEvent = handler },
-      agents: { list: () => [] },
+      agents: { list: () => agents },
       sessionProjections: { stateOf: (session: { id: string }) => ({ transcript: [{ seq: 1, role: 'user', text: session.id }] }) },
     }
     try {
       installMaintenance(context as unknown as Parameters<typeof installMaintenance>[0],
-        { enabled: true, model: '', provider: '', maxTokens: 100 }, emptySessionMemory, async () => {})
+        { enabled: true, model: '', provider: '', maxTokens: 100 }, emptySessionMemory,
+        async (agent, next) => { committed.set(agent.session.id, next.chat.assistantState) })
       const data = { compactionId: 'same' }
-      for (const id of ['first', 'second']) onEvent!({ id }, { type: 'compaction/start', data })
-      for (const id of ['first', 'second']) onEvent!({ id }, { type: 'compaction/end', data })
+      for (const session of sessions) onEvent!(session, { type: 'compaction/start', data })
+      for (const session of sessions) onEvent!(session, { type: 'compaction/end', data })
+      await vi.waitFor(() => expect(committed).toEqual(new Map([['first', 'first'], ['second', 'second']])))
       for (const id of ['first', 'second']) {
         const jobs = readMaintenanceJobs(join(home, 'mindspace-session-memory', 'maintenance'), id)
-        expect(jobs).toMatchObject([{ state: 'pending', entries: [{ text: id }] }])
+        expect(jobs).toMatchObject([{ state: 'done', entries: [{ text: id }] }])
       }
     } finally { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }) }
   })

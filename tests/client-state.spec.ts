@@ -53,6 +53,22 @@ describe('memory UI failure and session isolation', () => {
     expect(renderer.root.findAllByType('button').some(node => node.props.children === '保存')).toBe(false)
   })
 
+  it('preserves a concurrent policy change on a memory-only save and writes an edited threshold', async () => {
+    const remote = remoteFor(vi.fn(async () => ({ ok: true, value: view('A') })))
+    let renderer!: ReactTestRenderer
+    await act(async () => { renderer = create(createElement(SessionMemorySection, sectionProps(remote) as never)); mounted.push(renderer) })
+    const save = () => renderer.root.findAllByType('button').find(node => node.props.children === '保存')!.props.onClick()
+    const threshold = () => renderer.root.findAllByType('input').find(node => node.props.max === '80')!
+    remote.getCompactionPolicy.mockResolvedValue({ ok: true, value: { ...policy, thresholdRatio: 0.5 } })
+    await act(async () => { renderer.root.findAllByType('textarea')[0]!.props.onChange({ target: { value: 'edited' } }) })
+    await act(async () => { save() })
+    expect(remote.setCompactionPolicy).not.toHaveBeenCalled()
+    expect(threshold().props.value).toBe(50)
+    await act(async () => { threshold().props.onChange({ target: { value: '40' } }) })
+    await act(async () => { save() })
+    expect(remote.setCompactionPolicy).toHaveBeenCalledWith('a', expect.objectContaining({ thresholdRatio: 0.4 }))
+  })
+
   it('renders a retry control when the first composer memory read rejects', async () => {
     vi.stubGlobal('window', { setInterval: vi.fn(() => 1), clearInterval: vi.fn() })
     const remote = remoteFor(vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ok: true, value: view('A') }))

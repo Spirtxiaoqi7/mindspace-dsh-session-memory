@@ -3,9 +3,9 @@
 ## 0.7.2
 
 - Trigger automatic compaction at 40% of the active model's context window by default. Migrate existing 16.4% thresholds to 40% once, preserving other ratios and subsequent edits.
-
+- Refresh the current policy when saving a memory-only edit or copying settings into a new session. An open editor no longer overwrites a threshold changed elsewhere unless its own policy fields were edited.
 - Restore plugin activation on DSH Web 0.2.2-rc.5 after the live agent registry replaced `roots()` with `list()`. Keep delegated sessions out of personalization.
-- Scope in-memory maintenance jobs by session and compaction ID, matching the on-disk identity. A shared compaction ID across two sessions can now finish independently.
+- Scope maintenance jobs by session and compaction ID. A regression test runs two jobs with the same compaction ID through writeback and verifies both persisted records reach `done`.
 
 ## 0.7.1
 

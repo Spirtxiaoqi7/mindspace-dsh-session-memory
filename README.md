@@ -6,11 +6,13 @@
 
 Chat and Work are two memory contexts for the same user and assistant, not two tool-permission presets. Each stores people, relationships, preferences, assistant identity, current state and lasting experiences.
 
-## 0.7.2 local release candidate
+## Changes in 0.7.2
 
-Automatic compaction defaults to 40% of the active model's context window. Switching models recalculates the budget, e.g. 52,428 tokens for a 131,072-token context. On upgrade, existing 16.4% thresholds move to 40% once, including thresholds saved by the old memory editor. Other ratios are preserved. You can set any supported ratio again after upgrading.
+- **Plugin startup.** Version 0.7.1 failed to activate on DSH Web `0.2.2-rc.5` because the host removed `agents.roots()`. Version 0.7.2 finds root sessions through the new registry and supports the original interface on older hosts.
+- **Background maintenance.** When two sessions used the same compaction ID, one maintenance job could be skipped. Jobs are now indexed by both session and compaction ID. Each session processes its own evidence and receives its own update.
+- **Automatic compaction.** The default trigger is **40% of the active model's context window**. Switching models recalculates the budget. A 131,072-token window triggers at 52,428 tokens. Existing 16.4% thresholds migrate once on upgrade. Other ratios are preserved, and 16.4% can still be selected afterward. Saving a memory-only edit reads the latest policy and preserves changes made in another window or by a tool.
 
-DSH Web 0.2.2-rc.5 exposes live agents through `list()`. This version filters delegated agents on that interface and uses `roots()` on older hosts. A clean Web profile was used to verify package installation, Personalization, editing and reloading Work memory, and Chat/Work isolation. Background maintenance keys compaction jobs by both session and compaction ID.
+Installation and upgrade were verified on an isolated DSH Web `0.2.2-rc.5` profile. A Work memory saved in **Settings → Personalization** survived reload and remained scoped to Work after switching to Chat. The maintenance regression uses fixed model output to verify separate writebacks for two sessions with the same compaction ID.
 
 ## What's new in 0.7
 
