@@ -12,6 +12,7 @@ import {
   migrateV4Document,
   migrateV2Document,
   migrateV3Document,
+  migrateLegacyCompactionPolicy,
   normalizeCompactionPolicy,
 } from './fold.ts'
 import type { LegacySessionMemoryDocumentV2, LegacySessionMemoryDocumentV3, LegacySessionMemoryDocumentV4, LegacySessionMemoryItem } from './domain.ts'
@@ -19,6 +20,7 @@ import type { ContextCompactionPolicy, SessionMemoryActivity, SessionMemoryView 
 
 export interface StoredSessionMemory {
   readonly format: 5
+  readonly compactionDefaultsVersion?: 2
   readonly sessionId: string
   readonly view: SessionMemoryView
   readonly compactionPolicy: ContextCompactionPolicy
@@ -153,6 +155,11 @@ export class SessionMemorySidecar {
       try {
         const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
         if (isStored(parsed, session.id)) {
+          if (parsed.compactionDefaultsVersion === undefined) {
+            const migrated: StoredSessionMemory = { ...parsed, compactionDefaultsVersion: 2, compactionPolicy: migrateLegacyCompactionPolicy(parsed.compactionPolicy) }
+            this.write(migrated)
+            return migrated
+          }
           const stored = { ...parsed, compactionPolicy: normalizeCompactionPolicy(parsed.compactionPolicy) }
           this.cache.set(session.id, stored)
           return stored
@@ -160,9 +167,9 @@ export class SessionMemorySidecar {
         if (isStoredV4(parsed, session.id) || isStoredV3(parsed, session.id) || isStoredV2(parsed, session.id)) {
           const document = parsed.format === 4 ? migrateV4Document(parsed.view.document) : parsed.format === 3 ? migrateV3Document(parsed.view.document) : migrateV2Document(parsed.view.document)
           const migrated: StoredSessionMemory = {
-            format: 5, sessionId: session.id,
+            format: 5, compactionDefaultsVersion: 2, sessionId: session.id,
             view: { document, memoryActivity: parsed.view.memoryActivity.map(migrateActivity).filter((item): item is SessionMemoryActivity => item !== undefined) },
-            compactionPolicy: normalizeCompactionPolicy(parsed.compactionPolicy), writtenAt: Date.now(),
+            compactionPolicy: migrateLegacyCompactionPolicy(parsed.compactionPolicy), writtenAt: Date.now(),
           }
           this.write(migrated)
           return migrated
@@ -175,7 +182,7 @@ export class SessionMemorySidecar {
       }
     }
     const imported: StoredSessionMemory = {
-      format: 5, sessionId: session.id, view: importedView(this.eventsFor(session)),
+      format: 5, compactionDefaultsVersion: 2, sessionId: session.id, view: importedView(this.eventsFor(session)),
       compactionPolicy: foldCompactionPolicy(this.eventsFor(session)), writtenAt: Date.now(),
     }
     this.write(imported)

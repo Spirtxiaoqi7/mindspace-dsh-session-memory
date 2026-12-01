@@ -4,11 +4,33 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { emptySessionMemory } from '../src/memory/fold.ts'
-import { applyMaintenance, maintenanceOutput, evidenceBatches, readMaintenanceJobs } from '../src/memory/maintenance.ts'
+import { applyMaintenance, maintenanceOutput, evidenceBatches, readMaintenanceJobs, installMaintenance } from '../src/memory/maintenance.ts'
 import { applyMemoryMutation } from '../src/memory/mutation.ts'
 
 const evidence = [{ seq: 7, role: 'user', text: '以后项目都用 Python；我不再喝咖啡了' }]
 describe('long-term maintenance independent of compaction summary', () => {
+  it('keeps compactions with the same id isolated across sessions', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'mindspace-compactions-'))
+    vi.stubEnv('DSH_HOME', home)
+    let onEvent: (session: { id: string }, event: { type: string; data: { compactionId: string } }) => void
+    const context = {
+      effect() {},
+      on(name: string, handler: typeof onEvent) { if (name === 'session/event') onEvent = handler },
+      agents: { list: () => [] },
+      sessionProjections: { stateOf: (session: { id: string }) => ({ transcript: [{ seq: 1, role: 'user', text: session.id }] }) },
+    }
+    try {
+      installMaintenance(context as unknown as Parameters<typeof installMaintenance>[0],
+        { enabled: true, model: '', provider: '', maxTokens: 100 }, emptySessionMemory, async () => {})
+      const data = { compactionId: 'same' }
+      for (const id of ['first', 'second']) onEvent!({ id }, { type: 'compaction/start', data })
+      for (const id of ['first', 'second']) onEvent!({ id }, { type: 'compaction/end', data })
+      for (const id of ['first', 'second']) {
+        const jobs = readMaintenanceJobs(join(home, 'mindspace-session-memory', 'maintenance'), id)
+        expect(jobs).toMatchObject([{ state: 'pending', entries: [{ text: id }] }])
+      }
+    } finally { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }) }
+  })
   it('resumes valid jobs alongside corrupt files without touching the corrupt evidence', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mindspace-maintenance-'))
     const prefix = createHash('sha256').update('session').digest('hex')

@@ -4,6 +4,12 @@
 
 同一个人有工作和生活，同一个对话助手也不必把所有经历混在一起。Memory 根据当前情境加载 Chat 或 Work 记忆，同时让长期记忆在上下文压缩后得到独立维护。
 
+## 0.7.2 本地候选版
+
+自动压缩默认在用量达到当前模型上下文的 40% 时触发。切换模型会重新计算，例如上下文为 131,072 tokens 时阈值为 52,428。升级时，已有会话中等于旧默认值 16.4% 的阈值统一迁移一次，其他比例原样保留。升级后仍可为单个会话重新指定 16.4%。
+
+在 DSH Web 0.2.2-rc.5 上，插件通过新的 Agent 列表接口查找主会话，过滤委派的子会话。已用独立 Web 配置验证安装、打开个性化页面、Work 写入、重新载入以及 Chat / Work 隔离。后台整理任务按会话和压缩编号共同索引。
+
 ## 0.7.1 桌面端兼容修复
 
 - **恢复插件入口**：修复 DSH 0.2.0-rc.2 严格通信接口要求变化导致的“设置 → 个性化”和输入框 Chat / Work 按钮缺失，同时保留 DSH 0.1.5-rc.2 的接口兼容。
@@ -79,7 +85,7 @@ git clone https://github.com/Spirtxiaoqi7/mindspace-dsh-session-memory.git
 Set-Location .\mindspace-dsh-session-memory
 corepack pnpm install
 corepack pnpm run check
-$memoryTgz = (Get-Item .\dist\mindspace-dsh-session-memory-0.7.1.tgz).FullName
+$memoryTgz = (Get-Item .\dist\mindspace-dsh-session-memory-0.7.2.tgz).FullName
 Set-Location C:\path\to\deepseek-harness
 corepack pnpm dsh plugin --profile web add $memoryTgz
 corepack pnpm dsh web

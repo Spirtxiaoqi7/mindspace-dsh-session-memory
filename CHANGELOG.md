@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Trigger automatic compaction at 40% of the active model's context window by default. Migrate existing 16.4% thresholds to 40% once, preserving other ratios and subsequent edits.
+
+- Restore plugin activation on DSH Web 0.2.2-rc.5 after the live agent registry replaced `roots()` with `list()`. Keep delegated sessions out of personalization.
+- Scope in-memory maintenance jobs by session and compaction ID, matching the on-disk identity. A shared compaction ID across two sessions can now finish independently.
+
 ## 0.7.1
 
 - Restore the Personalization settings page and Chat/Work chip on DSH 0.2.0-rc.2: strict Typert codecs now expose `create()` factories while retaining the 0.1 schema member.

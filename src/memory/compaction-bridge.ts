@@ -1,3 +1,4 @@
+import { rootAgents } from './root-agents.ts'
 /**
  * Session-local policy adapter for the stock DSH 0.1.x compaction provider.
  *
@@ -315,7 +316,7 @@ export function installSessionCompactionPolicyBridge(
   }
 
   // Covers hot reload with already-live roots and the normal cold-start path.
-  for (const agent of ctx.agents.roots()) ensureProvider(agent)
+  for (const agent of rootAgents(ctx.agents)) ensureProvider(agent)
   ctx.on('agent/created', ({ agent }) => { ensureProvider(agent) })
   // Defensive lazy attachment for an agent published by a nonstandard factory.
   ctx.on('agent/pre-step', ({ agent }, next) => {

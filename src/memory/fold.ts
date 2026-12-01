@@ -4,17 +4,24 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { LegacySessionMemoryDocumentV1, LegacySessionMemoryDocumentV2, LegacySessionMemoryDocumentV3, LegacySessionMemoryDocumentV4, LegacySessionMemoryItem } from './domain.ts'
 import type { ContextCompactionPolicy, SessionMemoryActivity, SessionMemoryDocument, SessionMemoryItem, SessionMemoryView, SessionModeMemory, SessionPerson } from './types.ts'
 
-export const DEFAULT_COMPACTION_POLICY: ContextCompactionPolicy = Object.freeze({ enabled: true, thresholdRatio: 0.164, retainTokens: 64_000, maxTokens: 6_000, updatedAt: 0 })
+export const DEFAULT_COMPACTION_POLICY: ContextCompactionPolicy = Object.freeze({ enabled: true, thresholdRatio: 0.4, retainTokens: 64_000, maxTokens: 6_000, updatedAt: 0 })
 
 export function normalizeCompactionPolicy(value: unknown): ContextCompactionPolicy {
   const candidate = value !== null && typeof value === 'object' ? value as Partial<ContextCompactionPolicy> : {}
+  const ratio = candidate.thresholdRatio
   return {
     enabled: typeof candidate.enabled === 'boolean' ? candidate.enabled : DEFAULT_COMPACTION_POLICY.enabled,
-    thresholdRatio: Number.isFinite(candidate.thresholdRatio) && candidate.thresholdRatio! >= 0.05 && candidate.thresholdRatio! <= 0.8 ? candidate.thresholdRatio! : DEFAULT_COMPACTION_POLICY.thresholdRatio,
+    thresholdRatio: typeof ratio === 'number' && ratio >= 0.05 && ratio <= 0.8 ? ratio : DEFAULT_COMPACTION_POLICY.thresholdRatio,
     retainTokens: Number.isInteger(candidate.retainTokens) && candidate.retainTokens! >= 4096 ? candidate.retainTokens! : DEFAULT_COMPACTION_POLICY.retainTokens,
     maxTokens: Number.isInteger(candidate.maxTokens) && candidate.maxTokens! >= 512 && candidate.maxTokens! <= 8192 ? candidate.maxTokens! : DEFAULT_COMPACTION_POLICY.maxTokens,
     updatedAt: Number.isFinite(candidate.updatedAt) ? candidate.updatedAt! : 0,
   }
+}
+
+export function migrateLegacyCompactionPolicy(value: unknown): ContextCompactionPolicy {
+  const policy = normalizeCompactionPolicy(value)
+  // The old editor saved this default even when the user edited only memory.
+  return policy.thresholdRatio === 0.164 ? { ...policy, thresholdRatio: DEFAULT_COMPACTION_POLICY.thresholdRatio } : policy
 }
 
 export interface SessionMemoryFoldState { document: SessionMemoryDocument; memoryActivity: SessionMemoryView['memoryActivity']; compactionPolicy: ContextCompactionPolicy }
@@ -120,7 +127,7 @@ export function emptySessionMemoryFoldState(): SessionMemoryFoldState { return {
 export function applySessionMemoryEvent(state: SessionMemoryFoldState, event: SessionEvent): SessionMemoryFoldState {
   if ((event as { type: string }).type === 'mindspace-compaction/policy') {
     const value = (event as unknown as { data: unknown }).data
-    if (value !== null && typeof value === 'object') return { ...state, compactionPolicy: normalizeCompactionPolicy(value) }
+    if (value !== null && typeof value === 'object') return { ...state, compactionPolicy: migrateLegacyCompactionPolicy(value) }
   }
   if (event.type !== 'session-memory/change') return state
   const version = event.data.version

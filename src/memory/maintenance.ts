@@ -1,3 +1,4 @@
+import { rootAgents } from './root-agents.ts'
 /** Long-term maintenance runs separately from context summarization. */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -109,18 +110,18 @@ export function installMaintenance(ctx: Context, config: MaintenanceConfig, read
     for (const controller of controllers) controller.abort()
   }, 'memory-maintenance: stop background work on unload')
   const prefix = sessionPrefix
-  const path = (job: Job) => join(root, `${prefix(job.sessionId)}-${prefix(job.id)}.json`)
-  const save = (job: Job) => { mkdirSync(root, { recursive: true }); job.updatedAt = Date.now(); const tmp = `${path(job)}.${randomUUID()}.tmp`; writeFileSync(tmp, JSON.stringify(job), 'utf8'); renameSync(tmp, path(job)); jobs.set(job.id, job) }
+  const path = (job: Pick<Job, 'sessionId' | 'id'>) => join(root, `${prefix(job.sessionId)}-${prefix(job.id)}.json`)
+  const save = (job: Job) => { mkdirSync(root, { recursive: true }); job.updatedAt = Date.now(); const tmp = `${path(job)}.${randomUUID()}.tmp`; writeFileSync(tmp, JSON.stringify(job), 'utf8'); renameSync(tmp, path(job)); jobs.set(path(job), job) }
   const loaded = new Set<string>()
   const load = (sessionId: string, compactionId?: string): Job | undefined => {
     if (!loaded.has(sessionId)) {
       for (const value of readMaintenanceJobs(root, sessionId)) {
         if (value.state === 'running') value.state = 'pending'
-        jobs.set(value.id, value)
+        jobs.set(path(value), value)
       }
       loaded.add(sessionId)
     }
-    if (compactionId) { const job = jobs.get(compactionId); return job?.sessionId === sessionId ? job : undefined }
+    if (compactionId) { const job = jobs.get(path({ sessionId, id: compactionId })); return job?.sessionId === sessionId ? job : undefined }
     return [...jobs.values()].filter(job => job.sessionId === sessionId && ['pending', 'failed'].includes(job.state) && job.attempts < 3).sort((a,b) => a.createdAt - b.createdAt)[0]
   }
   const run = async (agent: Agent) => {
@@ -170,7 +171,7 @@ export function installMaintenance(ctx: Context, config: MaintenanceConfig, read
       const job = load(session.id, event.data.compactionId)
       if (!job || job.id !== event.data.compactionId) return
       job.state = event.data.error ? 'captured' : 'pending'; job.error = event.data.error ?? ''; save(job)
-      const agent = ctx.agents.roots().find(item => item.session === session)
+      const agent = rootAgents(ctx.agents).find(item => item.session === session)
       if (agent && !event.data.error) void run(agent)
     }
   })

@@ -1,3 +1,4 @@
+import { rootAgents } from './root-agents.ts'
 /** Session-isolated Chat/Work memory with a neutral two-slot bridge. */
 
 import { Buffer } from 'node:buffer'
@@ -145,8 +146,8 @@ export class SessionMemoryService extends TypertRemoteService {
       this.store.replace(agent.session, { ...view, memoryActivity: [...view.memoryActivity, activity('merge', 'memories', document.activeMode, null, null, reason, Date.now(), seqs)] })
     })
     ctx.inject(['systemPrompt'], (promptCtx) => {
-      for (const agent of ctx.agents.roots()) this.installPrompt(agent)
-      promptCtx.on('agent/created', ({ agent }) => { if (ctx.agents.roots().includes(agent)) this.installPrompt(agent) })
+      for (const agent of rootAgents(ctx.agents)) this.installPrompt(agent)
+      promptCtx.on('agent/created', ({ agent }) => { if (rootAgents(ctx.agents).includes(agent)) this.installPrompt(agent) })
     })
   }
 
@@ -157,7 +158,7 @@ export class SessionMemoryService extends TypertRemoteService {
     this.assertLive(agent); return await readSessionCompactionStatus(agent, this.store.read(agent.session).compactionPolicy, this.ctx.get('commands') !== undefined, this.eventsFor)
   }
   @Remote('setCompactionPolicy') async setCompactionPolicy(agent: Agent, policy: ContextCompactionPolicy): Promise<ContextCompactionPolicy> {
-    this.assertLive(agent); const next = { ...normalizeCompactionPolicy(policy), updatedAt: Date.now() }; const saved = this.store.setPolicy(agent.session, next).compactionPolicy; this.requestCompactionCheck(agent); return saved
+    this.assertLive(agent); const next = normalizeCompactionPolicy({ ...policy, updatedAt: Date.now() }); const saved = this.store.setPolicy(agent.session, next).compactionPolicy; this.requestCompactionCheck(agent); return saved
   }
 
   private async commit(agent: Agent, request: ReplaceSessionMemoryRequest, sourceSeqs: readonly number[]): Promise<SessionMemoryMutationResult> {
@@ -262,7 +263,18 @@ export class SessionMemoryService extends TypertRemoteService {
     this.ctx.tools.register(defineTool({
       name: 'configure_context_compaction', description: 'Configure context compaction for this conversation only.', parameters: { enabled: { type: 'boolean', required: true }, threshold_percent: { type: 'number' }, retain_tokens: { type: 'number' }, summary_max_tokens: { type: 'number' } },
       output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-      execute: async (args, exec): Promise<JsonValue> => { if (!exec.agent) throw new Error('Agent-backed session required'); return await this.setCompactionPolicy(exec.agent, { version: 1, enabled: args.enabled, thresholdRatio: (args.threshold_percent ?? 16.4) / 100, retainTokens: args.retain_tokens ?? 64_000, maxTokens: args.summary_max_tokens ?? 6_000, updatedAt: Date.now() } as ContextCompactionPolicy) as unknown as JsonValue },
+      execute: async (args, exec): Promise<JsonValue> => {
+        if (!exec.agent) throw new Error('Agent-backed session required')
+        const current = this.getCompactionPolicy(exec.agent)
+        const saved = await this.setCompactionPolicy(exec.agent, {
+          ...current,
+          enabled: args.enabled,
+          thresholdRatio: args.threshold_percent === undefined ? current.thresholdRatio : args.threshold_percent / 100,
+          retainTokens: args.retain_tokens ?? current.retainTokens,
+          maxTokens: args.summary_max_tokens ?? current.maxTokens,
+        })
+        return saved as unknown as JsonValue
+      },
     }))
   }
 

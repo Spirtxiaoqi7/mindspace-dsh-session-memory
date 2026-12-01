@@ -6,6 +6,12 @@
 
 Chat and Work are two memory contexts for the same user and assistant, not two tool-permission presets. Each stores people, relationships, preferences, assistant identity, current state and lasting experiences.
 
+## 0.7.2 local release candidate
+
+Automatic compaction defaults to 40% of the active model's context window. Switching models recalculates the budget, e.g. 52,428 tokens for a 131,072-token context. On upgrade, existing 16.4% thresholds move to 40% once, including thresholds saved by the old memory editor. Other ratios are preserved. You can set any supported ratio again after upgrading.
+
+DSH Web 0.2.2-rc.5 exposes live agents through `list()`. This version filters delegated agents on that interface and uses `roots()` on older hosts. A clean Web profile was used to verify package installation, Personalization, editing and reloading Work memory, and Chat/Work isolation. Background maintenance keys compaction jobs by both session and compaction ID.
+
 ## What's new in 0.7
 
 - **Independent maintenance after compaction.** The main model can still write memory, but is no longer solely responsible for remembering. After successful compaction, a separate model call reconciles existing memory against the original conversation captured before summarization.
@@ -63,7 +69,7 @@ git clone https://github.com/Spirtxiaoqi7/mindspace-dsh-session-memory.git
 Set-Location .\mindspace-dsh-session-memory
 corepack pnpm install
 corepack pnpm run check
-$memoryTgz = (Get-Item .\dist\mindspace-dsh-session-memory-0.7.1.tgz).FullName
+$memoryTgz = (Get-Item .\dist\mindspace-dsh-session-memory-0.7.2.tgz).FullName
 Set-Location C:\path\to\deepseek-harness
 corepack pnpm dsh plugin --profile web add $memoryTgz
 corepack pnpm dsh web

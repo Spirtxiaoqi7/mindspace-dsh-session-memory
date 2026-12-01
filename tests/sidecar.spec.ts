@@ -15,6 +15,23 @@ afterEach(async () => {
 })
 
 describe('SessionMemorySidecar', () => {
+  it('migrates the old default once and respects later edits across restarts', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'mindspace-memory-sidecar-'))
+    homes.push(home)
+    process.env.DSH_HOME = home
+    const sessionId = 'existing-work'
+    const session = { id: sessionId, events: [] } as never
+    const initial = new SessionMemorySidecar().read(session)
+    const oldPolicy = { ...initial.compactionPolicy, enabled: false, thresholdRatio: 0.164, updatedAt: 781 }
+    const legacy = { ...initial, compactionDefaultsVersion: undefined, compactionPolicy: oldPolicy }
+    const file = join(home, 'mindspace-session-memory', 'v1', createHash('sha256').update(sessionId).digest('hex') + '.json')
+    await writeFile(file, JSON.stringify(legacy))
+    const store = new SessionMemorySidecar()
+    expect(store.read(session)).toMatchObject({ view: initial.view, compactionPolicy: { ...oldPolicy, thresholdRatio: 0.4 } })
+    store.setPolicy(session, oldPolicy)
+    expect(new SessionMemorySidecar().read(session).compactionPolicy).toEqual(oldPolicy)
+  })
+
   it.each(['{truncated', JSON.stringify({ format: 99, sessionId: 'broken' }), JSON.stringify({ format: 5, sessionId: 'broken', view: {}, compactionPolicy: {} })])('preserves unreadable memory instead of overwriting it with empty history (%s)', async contents => {
     const home = await mkdtemp(join(tmpdir(), 'mindspace-memory-sidecar-'))
     homes.push(home)

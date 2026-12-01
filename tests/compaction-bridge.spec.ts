@@ -1,3 +1,5 @@
+import { rootAgents } from '../src/memory/root-agents.ts'
+import { DEFAULT_COMPACTION_POLICY } from '../src/memory/fold.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,6 +14,36 @@ const policy = {
 } as const
 
 describe('DSH 0.1.x session compaction bridge', () => {
+  it('recomputes the 40% boundary after a model switch and applies it to the active route', async () => {
+    const capacities: Record<string, number> = { small: 32_768, medium: 131_072, large: 1_048_576 }
+    let model = 'small'
+    let totalTokens = 0
+    const config = { thresholdRatio: 0.8, maxTokens: 8192 }
+    const agent = {
+      ctx: { get: (name: string) => {
+        if (name === 'llm') return { resolveModelInfo: async (_provider: string, route: string) => ({ context: { contextWindow: capacities[route] } }) }
+        if (name === 'tokenMeter') return { measure: () => ({ totalTokens }) }
+      } },
+      session: { requestHeader: () => ({ config: { provider: 'local', model } }), events: [] },
+    } as unknown as Agent
+    for (const [route, capacity] of Object.entries(capacities)) {
+      model = route
+      const boundary = Math.floor(capacity * 0.4)
+      totalTokens = boundary - 1
+      expect(await readSessionCompactionStatus(agent, DEFAULT_COMPACTION_POLICY, true)).toMatchObject({ model, thresholdTokens: boundary, state: 'waiting' })
+      totalTokens = boundary
+      expect(await readSessionCompactionStatus(agent, DEFAULT_COMPACTION_POLICY, true)).toMatchObject({ model, state: 'due' })
+      const effective = withSessionCompactionPolicy(config, { provider: 'local', model }, DEFAULT_COMPACTION_POLICY, capacity)
+      expect(effective.modelPolicies?.[0]).toMatchObject({ model, thresholdRatio: 0.4 })
+    }
+  })
+
+  it('selects ordinary sessions on both host registry interfaces', () => {
+    const root = { session: { header: {} } } as Agent
+    const child = { session: { header: { origin: 'subagent' } } } as Agent
+    expect(rootAgents({ roots: () => [root] })).toEqual([root])
+    expect(rootAgents({ list: () => [child, root] })).toEqual([root])
+  })
   it('reports the real pressure budget and the latest automatic result', async () => {
     const agent = {
       ctx: { get: (name: string) => {
